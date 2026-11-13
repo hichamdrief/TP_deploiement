@@ -4,13 +4,20 @@ Lancer : uvicorn api.main:app --reload
 Doc    : http://localhost:8000/docs
 """
 import logging
+from collections.abc import Mapping
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from api.model import load_model
 from api.schemas import HealthResponse, PredictRequest, PredictResponse
+from api.securite import charger_cles
+from api.v1 import router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sentiment_api")
@@ -20,6 +27,7 @@ logger = logging.getLogger("sentiment_api")
 async def lifespan(app: FastAPI):
     """Charge le modèle une seule fois, avant la première requête."""
     logger.info("Démarrage de l'API...")
+    app.state.api_keys = charger_cles()
     app.state.classifier = load_model()
     logger.info("Modèle chargé avec succès : %s", app.state.classifier.model_name)
     yield
@@ -32,6 +40,52 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+app.include_router(router)
+
+CODES = {
+    400: "REQUETE_INVALIDE",
+    401: "NON_AUTHENTIFIE",
+    403: "ACCES_REFUSE",
+    404: "INTROUVABLE",
+    405: "METHODE_NON_AUTORISEE",
+    422: "ENTREE_INVALIDE",
+    500: "ERREUR_INTERNE",
+    503: "MODELE_INDISPONIBLE",
+}
+
+
+def erreur_v1(
+    statut: int,
+    message: str,
+    champs: list[dict[str, str]] | None = None,
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
+    return JSONResponse(
+        {"erreur": {"code": CODES.get(statut, f"HTTP_{statut}"), "message": message,
+                    "champs": champs or []}},
+        status_code=statut,
+        headers=headers,
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def erreur_http(request: Request, exc: StarletteHTTPException) -> Response:
+    if request.url.path == "/v1" or request.url.path.startswith("/v1/"):
+        return erreur_v1(exc.status_code, str(exc.detail), headers=exc.headers)
+    return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def erreur_validation(request: Request, exc: RequestValidationError) -> Response:
+    if request.url.path.startswith("/v1/"):
+        champs = [
+            {"champ": ".".join(map(str, e["loc"])), "message": e["msg"]}
+            for e in exc.errors()
+        ]
+        return erreur_v1(422, "Entrée refusée par le contrat de l’API", champs)
+    return await request_validation_exception_handler(request, exc)
+
 
 # CORS : indispensable pour un frontend web (TP5). En production, lister les domaines autorisés.
 app.add_middleware(
