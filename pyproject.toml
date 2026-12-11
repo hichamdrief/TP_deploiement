@@ -52,3 +52,4 @@ skip_empty = true
 [tool.ruff.lint.per-file-ignores]
 "tests/test_cadrage.py" = ["E741"]
 "tests/test_environment.py" = ["E741"]
+"tests/test_tp6_conformite.py" = ["E741"]

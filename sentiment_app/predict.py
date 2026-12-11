@@ -21,28 +21,30 @@ class Prediction(TypedDict):
 RACINE = Path(__file__).resolve().parents[1]
 
 def chemin_modele() -> Path:
-    return Path(os.environ.get("SENTIMENT_MODELE") or RACINE / "models" / "sentiment.joblib")
+    chemin = os.environ.get("MODEL_PATH") or os.environ.get("SENTIMENT_MODELE")
+    return Path(chemin) if chemin else RACINE / "models" / "sentiment.joblib"
 
 
 MODELE = chemin_modele()
 
 
 @lru_cache(maxsize=1)
-def charger_modele():
+def charger_modele(chemin: Path | None = None):
     """Chargé une seule fois par processus, pas à chaque appel."""
-    if not MODELE.exists():
+    chemin = MODELE if chemin is None else chemin
+    if not chemin.exists():
         raise FileNotFoundError(
-            f"Modèle introuvable : {MODELE}. Lancez python src/train.py "
-            "ou indiquez son chemin dans SENTIMENT_MODELE."
+            f"Modèle introuvable : {chemin}. Lancez python src/train.py "
+            "ou indiquez son chemin dans MODEL_PATH ou SENTIMENT_MODELE."
         )
-    return joblib.load(MODELE)
+    return joblib.load(chemin)
 
 
-def predict(texte: str) -> Prediction:
+def predict(texte: str, chemin: Path | None = None) -> Prediction:
     """Renvoie {'label': 'positive'|'negative', 'score': float}."""
     if not isinstance(texte, str) or not texte.strip():
         raise ValueError("texte vide")
-    pipeline = charger_modele()
+    pipeline = charger_modele() if chemin is None else charger_modele(chemin)
     etiquette = pipeline.predict([texte])[0]
     score = float(pipeline.predict_proba([texte]).max())
     return {"label": cast(Literal["positive", "negative"], etiquette), "score": round(score, 4)}
