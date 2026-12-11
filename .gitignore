@@ -38,3 +38,7 @@ htmlcov/
 
 # TP5
 !data/avis_exemple.csv
+
+# TP7
+!data/corpus/
+!data/eval/

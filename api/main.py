@@ -4,6 +4,7 @@ Lancer : uvicorn api.main:app --reload
 Doc    : http://localhost:8000/docs
 """
 import logging
+import os
 from collections.abc import Mapping
 from contextlib import asynccontextmanager
 
@@ -21,6 +22,7 @@ from api.v1 import router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("sentiment_api")
+RAG_ACTIVE = os.getenv("RAG_ACTIVE") == "1"
 
 
 @asynccontextmanager
@@ -29,6 +31,10 @@ async def lifespan(app: FastAPI):
     logger.info("Démarrage de l'API...")
     app.state.api_keys = charger_cles()
     app.state.classifier = load_model()
+    if RAG_ACTIVE:
+        from rag.generate import RagPipeline
+
+        app.state.rag = RagPipeline()
     logger.info("Modèle chargé avec succès : %s", app.state.classifier.model_name)
     yield
     logger.info("Arrêt de l'API")
@@ -42,6 +48,10 @@ app = FastAPI(
 )
 
 app.include_router(router)
+if RAG_ACTIVE:
+    from api.rag_router import router as rag_router
+
+    app.include_router(rag_router)
 
 CODES = {
     400: "REQUETE_INVALIDE",
